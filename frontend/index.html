@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ER Scheduling System — OS Dashboard</title>
+  <meta name="description" content="Hospital Emergency Room Scheduling Simulation — demonstrating OS concepts including priority scheduling, multithreading, IPC, and memory management." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- ===== HEADER ===== -->
+<header class="site-header">
+  <div class="header-inner">
+    <div class="header-brand">
+      <div class="brand-icon">⚕</div>
+      <div>
+        <h1 class="brand-title">ER Scheduling System</h1>
+        <p class="brand-sub">Operating Systems Simulation · Priority · FCFS · Round Robin</p>
+      </div>
+    </div>
+    <div class="header-status">
+      <span id="sim-state-badge" class="state-badge state-idle">● Idle</span>
+      <span id="sim-timer" class="sim-timer">00:00</span>
+    </div>
+  </div>
+</header>
+
+<!-- ===== MAIN LAYOUT ===== -->
+<main class="dashboard">
+
+  <!-- ===== LEFT COLUMN ===== -->
+  <aside class="sidebar">
+
+    <!-- CONFIG CARD -->
+    <div class="card config-card">
+      <h2 class="card-title">⚙ Configuration</h2>
+      <form id="config-form">
+
+        <div class="form-group">
+          <label for="num_doctors">Doctors (CPUs)</label>
+          <div class="range-row">
+            <input type="range" id="num_doctors" name="num_doctors" min="1" max="8" value="3" />
+            <span class="range-val" id="num_doctors_val">3</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="num_patients">Patients</label>
+          <div class="range-row">
+            <input type="range" id="num_patients" name="num_patients" min="5" max="60" value="20" />
+            <span class="range-val" id="num_patients_val">20</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="algorithm">Scheduling Algorithm</label>
+          <select id="algorithm" name="algorithm">
+            <option value="priority">Priority (Preemptive)</option>
+            <option value="fcfs">First-Come-First-Served</option>
+            <option value="roundrobin">Round Robin</option>
+          </select>
+        </div>
+
+        <div class="form-group" id="quantum-group">
+          <label for="time_quantum">Time Quantum (s) <span class="tag">RR only</span></label>
+          <div class="range-row">
+            <input type="range" id="time_quantum" name="time_quantum" min="0.5" max="5" step="0.5" value="2" />
+            <span class="range-val" id="time_quantum_val">2.0</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="arrival_rate">Avg Arrival Interval (s)</label>
+          <div class="range-row">
+            <input type="range" id="arrival_rate" name="arrival_rate" min="0.3" max="5" step="0.1" value="1.5" />
+            <span class="range-val" id="arrival_rate_val">1.5</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="speed_factor">Simulation Speed</label>
+          <div class="range-row">
+            <input type="range" id="speed_factor" name="speed_factor" min="1" max="10" step="0.5" value="3" />
+            <span class="range-val" id="speed_factor_val">3×</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="mem_pool_size">Memory Pool Slots</label>
+          <div class="range-row">
+            <input type="range" id="mem_pool_size" name="mem_pool_size" min="8" max="64" step="4" value="32" />
+            <span class="range-val" id="mem_pool_size_val">32</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="seed">Random Seed <span class="tag">optional</span></label>
+          <input type="number" id="seed" name="seed" placeholder="leave blank for random" />
+        </div>
+
+        <button type="submit" id="run-btn" class="btn-primary">
+          <span class="btn-icon">▶</span> Run Simulation
+        </button>
+
+      </form>
+    </div>
+
+    <!-- OS CONCEPTS LEGEND -->
+    <div class="card legend-card">
+      <h2 class="card-title">📚 OS Concepts</h2>
+      <ul class="concept-list">
+        <li><span class="dot dot-p1"></span><strong>Priority Scheduling</strong> — preemptive, aging</li>
+        <li><span class="dot dot-p2"></span><strong>FCFS</strong> — simple FIFO queue</li>
+        <li><span class="dot dot-p3"></span><strong>Round Robin</strong> — time quantum</li>
+        <li><span class="dot dot-thread"></span><strong>Multithreading</strong> — doctor threads</li>
+        <li><span class="dot dot-ipc"></span><strong>IPC Pipe</strong> — arrival → scheduler</li>
+        <li><span class="dot dot-mem"></span><strong>Memory Pool</strong> — alloc / dealloc</li>
+        <li><span class="dot dot-mutex"></span><strong>Mutex Sync</strong> — shared queue lock</li>
+        <li><span class="dot dot-aging"></span><strong>Aging</strong> — starvation prevention</li>
+      </ul>
+    </div>
+
+  </aside>
+
+  <!-- ===== MAIN CONTENT ===== -->
+  <section class="content">
+
+    <!-- STATS ROW -->
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-icon">🧑‍⚕️</div>
+        <div>
+          <div class="stat-value" id="stat-total">0</div>
+          <div class="stat-label">Total Patients</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">✅</div>
+        <div>
+          <div class="stat-value" id="stat-done">0</div>
+          <div class="stat-label">Treated</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏳</div>
+        <div>
+          <div class="stat-value" id="stat-queue">0</div>
+          <div class="stat-label">In Queue</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">⏱</div>
+        <div>
+          <div class="stat-value" id="stat-avgwait">—</div>
+          <div class="stat-label">Avg Wait (s)</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🔄</div>
+        <div>
+          <div class="stat-value" id="stat-avgtat">—</div>
+          <div class="stat-label">Avg TAT (s)</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💾</div>
+        <div>
+          <div class="stat-value" id="stat-mem">0/32</div>
+          <div class="stat-label">Memory Used</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MIDDLE ROW — QUEUE + DOCTORS -->
+    <div class="mid-row">
+
+      <!-- PATIENT QUEUE -->
+      <div class="card queue-card">
+        <h2 class="card-title">🏥 Patient Queue</h2>
+        <div class="queue-legend">
+          <span class="priority-badge p1-badge">P1 Critical</span>
+          <span class="priority-badge p2-badge">P2 Serious</span>
+          <span class="priority-badge p3-badge">P3 Minor</span>
+        </div>
+        <div id="patient-queue" class="patient-queue">
+          <div class="empty-hint">Queue is empty. Run a simulation to begin.</div>
+        </div>
+      </div>
+
+      <!-- DOCTORS -->
+      <div class="card doctors-card">
+        <h2 class="card-title">👨‍⚕️ Doctors (CPUs)</h2>
+        <div id="doctors-panel" class="doctors-panel">
+          <div class="empty-hint">Doctor threads will appear here once started.</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- MEMORY MAP -->
+    <div class="card memory-card">
+      <h2 class="card-title">💾 Memory Pool <span class="tag" id="mem-info-tag">0 / 32 slots used</span></h2>
+      <div id="memory-grid" class="memory-grid"></div>
+    </div>
+
+    <!-- EVENT LOG -->
+    <div class="card log-card">
+      <div class="log-header">
+        <h2 class="card-title">📋 Event Log</h2>
+        <div class="log-actions">
+          <button id="clear-log-btn" class="btn-ghost">Clear</button>
+          <button id="download-log-btn" class="btn-ghost">⬇ Download</button>
+        </div>
+      </div>
+      <div id="event-log" class="event-log">
+        <div class="log-entry log-info">System ready. Configure and run a simulation.</div>
+      </div>
+    </div>
+
+    <!-- METRICS CHARTS -->
+    <div class="card chart-card" id="metrics-section" style="display:none;">
+      <h2 class="card-title">📊 Performance Metrics</h2>
+      <div class="metrics-summary" id="metrics-summary"></div>
+      <div class="charts-row">
+        <div class="chart-wrap">
+          <h3>Average Waiting Time</h3>
+          <canvas id="chart-wait"></canvas>
+        </div>
+        <div class="chart-wrap">
+          <h3>Average Turnaround Time</h3>
+          <canvas id="chart-tat"></canvas>
+        </div>
+      </div>
+      <div class="chart-wrap full-width">
+        <h3>Patient Breakdown — Waiting Time by Priority</h3>
+        <canvas id="chart-scatter"></canvas>
+      </div>
+    </div>
+
+    <!-- GANTT CHART -->
+    <div class="card gantt-card" id="gantt-section" style="display:none;">
+      <h2 class="card-title">🗓 Treatment Timeline (Gantt)</h2>
+      <div id="gantt-container" class="gantt-container"></div>
+    </div>
+
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
